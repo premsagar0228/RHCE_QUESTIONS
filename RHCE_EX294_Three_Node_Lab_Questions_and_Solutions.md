@@ -1,4 +1,4 @@
-# RHCE EX294 Practice Workbook — Three-Node Lab
+ # RHCE EX294 Practice Workbook — Three-Node Lab
 
 Screenshot-based questions and worked solutions adapted to your existing VirtualBox lab: one control node and two managed nodes. The supplied screenshots cover Tasks 2–18; Task 1 was not supplied and is not invented.
 
@@ -261,6 +261,150 @@ git add roles/requirements.yml
 git commit -m "Add role requirements"
 git push
 ```
+
+## Task 4 — Practical lab walkthrough: test in your three-node environment
+
+The exam supplies `balancer.tgz` and `phpinfo.tgz`. Your practice lab may not contain those archives. This exercise creates two harmless sample roles, packages them as `.tgz` files, serves them over HTTP from the Ansible control node, and installs them with the same `requirements.yml` workflow. It tests role download and installation; it does not implement a real load balancer or PHP application.
+
+### A. Confirm the control node and project
+
+Run these commands on your Ansible control node:
+
+```bash
+hostname
+ansible --version
+ansible-galaxy --version
+cd ~/ansible_project
+pwd
+```
+
+Use your actual project directory if it is not `~/ansible_project`.
+
+### B. Create two sample roles
+
+```bash
+mkdir -p /tmp/task4-build
+ansible-galaxy role init /tmp/task4-build/balancer
+ansible-galaxy role init /tmp/task4-build/phpinfo
+```
+
+Replace their task files with harmless debug tasks:
+
+```bash
+cat > /tmp/task4-build/balancer/tasks/main.yml <<'EOF'
+---
+- name: Confirm balancer role runs
+  ansible.builtin.debug:
+    msg: "Balancer role is installed and accessible"
+EOF
+
+cat > /tmp/task4-build/phpinfo/tasks/main.yml <<'EOF'
+---
+- name: Confirm phpinfo role runs
+  ansible.builtin.debug:
+    msg: "PHPInfo role is installed and accessible"
+EOF
+```
+
+### C. Package the roles
+
+```bash
+sudo mkdir -p /var/www/html/files
+sudo tar -czf /var/www/html/files/balancer.tgz -C /tmp/task4-build/balancer .
+sudo tar -czf /var/www/html/files/phpinfo.tgz -C /tmp/task4-build/phpinfo .
+sudo ls -lh /var/www/html/files/
+```
+
+You should see both archives. The archive must contain role files such as `tasks/`, `defaults/`, and `meta/` at its top level, not inside an extra enclosing directory.
+
+### D. Serve the archives over HTTP
+
+For a quick lab test, start a temporary HTTP server on the control node and keep it running in a separate terminal:
+
+```bash
+python3 -m http.server 8000 --directory /var/www/html --bind 0.0.0.0
+```
+
+From another terminal on the control node, test the URLs:
+
+```bash
+curl -I http://localhost:8000/files/balancer.tgz
+curl -I http://localhost:8000/files/phpinfo.tgz
+```
+
+Both should return `HTTP 200 OK`. If the HTTP server is on another machine, use that machine's reachable IP or hostname instead of `localhost`. Allow TCP/8000 through the firewall if remote access is required and firewalld is active. Stop the temporary server with `Ctrl+C` when finished.
+
+### E. Create `roles/requirements.yml`
+
+```bash
+cd ~/ansible_project
+mkdir -p roles
+cat > roles/requirements.yml <<'EOF'
+---
+- name: balancer
+  src: http://localhost:8000/files/balancer.tgz
+
+- name: phpinfo
+  src: http://localhost:8000/files/phpinfo.tgz
+EOF
+cat roles/requirements.yml
+```
+
+`localhost` is correct because both `ansible-galaxy` and the HTTP server run on the same control node. If the server is elsewhere, replace it with the server's reachable address.
+
+### F. Install and verify
+
+```bash
+ansible-galaxy role install -r roles/requirements.yml -p roles
+ansible-galaxy role list -p roles
+find roles/balancer -maxdepth 2 -type f
+find roles/phpinfo -maxdepth 2 -type f
+```
+
+The role list should show both roles under the project `roles` directory.
+
+### G. Execute the installed roles (extra validation)
+
+Execution is not required just to satisfy Task 4, but it proves Ansible can locate and run the roles:
+
+```bash
+cat > test_roles.yml <<'EOF'
+---
+- name: Test the downloaded roles
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  roles:
+    - balancer
+    - phpinfo
+EOF
+
+ansible-playbook -i localhost, test_roles.yml
+```
+
+Expected result: both debug tasks run and the play recap reports `failed=0`. These sample roles do not configure actual load balancing, Apache, or PHP.
+
+### H. Commit the requirements file
+
+```bash
+git add roles/requirements.yml
+git commit -m "Add role requirements"
+git push
+```
+
+A push requires a configured Git remote and network access.
+
+### Troubleshooting checklist
+
+- **HTTP 404:** Check the archive filename and that it exists under `/var/www/html/files/`.
+- **Connection refused:** Check that the HTTP server is running and that the URL uses port `8000`.
+- **Role not listed:** Inspect the installation output and run `ansible-galaxy role list -p roles`.
+- **Archive layout issue:** Run `tar -tzf /var/www/html/files/balancer.tgz` and confirm `tasks/main.yml` is at the archive root.
+- **Role already exists:** Inspect it first; use `--force` only if you intentionally want to overwrite it.
+
+**Exam takeaway:** Add all supplied role archives to `roles/requirements.yml` and install them together with `ansible-galaxy role install -r roles/requirements.yml -p roles`. Task 4 installs existing roles; Task 5 creates a new role with `ansible-galaxy role init`.
+
+---
 
 ## Task 5 — Create offline role apache
 
